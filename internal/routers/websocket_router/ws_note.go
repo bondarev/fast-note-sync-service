@@ -1160,8 +1160,10 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 	// 使用查询前记录的 syncStartTime 作为 lastTime，防止查询处理期间的写入在下次增量同步时被永久遗漏。
 	lastTime = syncStartTime
 	if len(cNotesKeys) > 0 {
-		// Deletes whose records were purged by retention must still reach the client, as they
-		// would if the record were listed above; otherwise the deleted note is uploaded again.
+		// Deletes whose records were purged by retention must still reach a client that holds
+		// exactly the deleted content; otherwise the deleted note is uploaded again. Any other
+		// copy is pushed as before: the server no longer has its content, so deleting it on
+		// the client could lose text that exists nowhere else.
 		leftHashes := make([]string, 0, len(cNotesKeys))
 		for pathHash := range cNotesKeys {
 			leftHashes = append(leftHashes, pathHash)
@@ -1178,8 +1180,7 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 		for pathHash := range cNotesKeys {
 			note := cNotes[pathHash]
 
-			if t, ok := purged[pathHash]; ok && t.DeletedAt >= params.LastTime &&
-				!service.ClientCopyOutlivesDelete(note.ContentHash, note.Mtime, t.ContentHash, t.Mtime) {
+			if t, ok := purged[pathHash]; ok && t.DeletedAt >= params.LastTime && note.ContentHash == t.ContentHash {
 				messageQueue = append(messageQueue, dto.WSQueuedMessage{
 					Context: params.Context,
 					Action:  NoteSyncDelete,

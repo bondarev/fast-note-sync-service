@@ -160,3 +160,24 @@ func TestWriteInSyncStartMillisecondIsNotMissed(t *testing.T) {
 	}
 	t.Fatalf("a note stamped %d is missing from the sync list for lastTime=%d", stamped, stamped)
 }
+
+// A copy whose content differs from the purged delete is pushed even when it is older: the
+// server no longer has that text, so deleting it on the client could lose it for good.
+func TestPurgedDeleteKeepsDifferentOlderCopy(t *testing.T) {
+	s := newServer(t)
+	mac := s.connect("Mac")
+	mac.modify(note{Path: "Plan.md", Content: "v1", Mtime: ago(40 * 24 * time.Hour), Ctime: ago(40 * 24 * time.Hour)})
+	phone := s.connect("Android")
+	stale := note{Path: "Plan.md", Content: "v1 edited on the phone", Mtime: ago(35 * 24 * time.Hour), Ctime: ago(40 * 24 * time.Hour)}
+	last := phone.sync(0, nil, nil).LastTime
+
+	mac.modify(note{Path: "Plan.md", Content: "v2 from the Mac", Mtime: ago(30 * 24 * time.Hour), Ctime: ago(40 * 24 * time.Hour)})
+	mac.remove("Plan.md")
+	s.purgeDeleted()
+
+	phone = s.connect("Android-reconnected")
+	res := phone.sync(last, []note{stale}, nil)
+	if got := res.Actions["Plan.md"]; got != "NoteSyncNeedPush" {
+		t.Fatalf("server answered %q for a copy whose text the server never had, want NoteSyncNeedPush (all: %v)", got, res.Actions)
+	}
+}
