@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 // Package service implements the business logic layer
 // Package service 实现业务逻辑层
 package service
@@ -843,7 +845,14 @@ func (s *noteService) ListByLastTime(ctx context.Context, uid int64, params *dto
 
 	// 差量比对阶段只需要 ContentHash/Mtime 等元数据，正文按需在 GetByID 中单条读取，
 	// 避免对未变更的笔记做无谓的 content.txt/snapshot.txt 磁盘 IO。
-	notes, err := s.noteRepo.ListByUpdatedTimestampMeta(ctx, params.LastTime, vaultID, uid)
+	// lastTime is the previous sync's start time. A write committed later in that same
+	// millisecond carries updated_timestamp == lastTime, so include it: listing a row twice is
+	// harmless, missing it loses the change for this client for good.
+	since := params.LastTime
+	if since > 0 {
+		since--
+	}
+	notes, err := s.noteRepo.ListByUpdatedTimestampMeta(ctx, since, vaultID, uid)
 	if err != nil {
 		return nil, code.ErrorDBQuery.WithDetails(err.Error())
 	}
