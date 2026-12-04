@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 // Package mocks provides testify/mock implementations for domain Repository interfaces.
 // Package mocks 提供 domain Repository 接口的 testify/mock 实现。
 package mocks
@@ -38,6 +40,14 @@ func (m *MockNoteRepository) GetByPathHashIncludeRecycle(ctx context.Context, pa
 		return nil, args.Error(1)
 	}
 	return args.Get(0).(*domain.Note), args.Error(1)
+}
+
+func (m *MockNoteRepository) ListTombstones(ctx context.Context, pathHashes []string, vaultID, uid int64) (map[string]*domain.NoteTombstone, error) {
+	args := m.Called(ctx, pathHashes, vaultID, uid)
+	if v := args.Get(0); v != nil {
+		return v.(map[string]*domain.NoteTombstone), args.Error(1)
+	}
+	return nil, args.Error(1)
 }
 
 func (m *MockNoteRepository) GetAllByPathHash(ctx context.Context, pathHash string, vaultID, uid int64) (*domain.Note, error) {

@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 // Package dao implements the data access layer
 // Package dao 实现数据访问层
 package dao
@@ -20,6 +22,7 @@ import (
 	"github.com/haierkeys/fast-note-sync-service/pkg/util"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // noteRepository implements domain.NoteRepository interface
@@ -52,6 +55,7 @@ func init() {
 func (r *noteRepository) note(uid int64) *query.Query {
 	return r.dao.QueryWithOnceInit(func(g *gorm.DB) {
 		model.AutoMigrate(g, "Note")
+		_ = g.AutoMigrate(&model.NoteTombstone{})
 		// Initialize universal full-text search table
 		// 初始化通用全文搜索表
 		_ = model.CreateNoteFTSTable(g)
@@ -594,16 +598,25 @@ func (r *noteRepository) DeletePhysicalByTime(ctx context.Context, timestamp, ui
 		u := r.note(uid).Note
 
 		// 先找到要删除的 ID
-		list, _ := u.WithContext(ctx).Where(
+		list, err := u.WithContext(ctx).Where(
 			u.Action.Eq("delete"),
 			u.UpdatedTimestamp.Lt(timestamp),
-		).Select(u.ID, u.VaultID).Find()
+		).Select(u.ID, u.VaultID, u.Path, u.PathHash, u.ContentHash, u.Mtime, u.UpdatedTimestamp).Find()
+		if err != nil {
+			return err
+		}
+
+		// Keep a tombstone for every purged delete; without it a device that was offline
+		// longer than the retention period would upload the deleted note again.
+		if err := saveNoteTombstones(db, list); err != nil {
+			return err
+		}
 
 		for _, m := range list {
 			r.deleteFTS(m.ID, m.VaultID, uid)
 		}
 
-		_, err := u.WithContext(ctx).Where(
+		_, err = u.WithContext(ctx).Where(
 			u.Action.Eq("delete"),
 			u.UpdatedTimestamp.Lt(timestamp),
 		).Delete()
@@ -1131,6 +1144,65 @@ func (r *noteRepository) UpdateFID(ctx context.Context, id, fid, uid int64) erro
 		_, err := u.WithContext(ctx).Where(u.ID.Eq(id)).UpdateSimple(u.FID.Value(fid))
 		return err
 	})
+}
+
+// saveNoteTombstones upserts one tombstone per (vault, path hash), keeping the latest delete.
+func saveNoteTombstones(db *gorm.DB, purged []*model.Note) error {
+	latest := make(map[string]*model.NoteTombstone, len(purged))
+	for _, m := range purged {
+		key := strconv.FormatInt(m.VaultID, 10) + "/" + m.PathHash
+		if t, ok := latest[key]; ok && t.DeletedAt >= m.UpdatedTimestamp {
+			continue
+		}
+		latest[key] = &model.NoteTombstone{
+			VaultID:     m.VaultID,
+			PathHash:    m.PathHash,
+			Path:        m.Path,
+			ContentHash: m.ContentHash,
+			Mtime:       m.Mtime,
+			DeletedAt:   m.UpdatedTimestamp,
+		}
+	}
+	if len(latest) == 0 {
+		return nil
+	}
+	rows := make([]*model.NoteTombstone, 0, len(latest))
+	for _, t := range latest {
+		rows = append(rows, t)
+	}
+	return db.Clauses(clause.OnConflict{
+		Columns:   []clause.Column{{Name: "vault_id"}, {Name: "path_hash"}},
+		DoUpdates: clause.AssignmentColumns([]string{"path", "content_hash", "mtime", "deleted_at"}),
+	}).CreateInBatches(rows, 200).Error
+}
+
+// ListTombstones returns the tombstones of purged deletes for the given path hashes.
+func (r *noteRepository) ListTombstones(ctx context.Context, pathHashes []string, vaultID, uid int64) (map[string]*domain.NoteTombstone, error) {
+	result := make(map[string]*domain.NoteTombstone)
+	if len(pathHashes) == 0 {
+		return result, nil
+	}
+	r.note(uid) // creates the tombstone table on first use
+	db := r.dao.ResolveDB(r.GetKey(uid))
+	const chunk = 500
+	for start := 0; start < len(pathHashes); start += chunk {
+		end := min(start+chunk, len(pathHashes))
+		var rows []model.NoteTombstone
+		if err := db.WithContext(ctx).Where("vault_id = ? AND path_hash IN ?", vaultID, pathHashes[start:end]).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, t := range rows {
+			result[t.PathHash] = &domain.NoteTombstone{
+				VaultID:     t.VaultID,
+				PathHash:    t.PathHash,
+				Path:        t.Path,
+				ContentHash: t.ContentHash,
+				Mtime:       t.Mtime,
+				DeletedAt:   t.DeletedAt,
+			}
+		}
+	}
+	return result, nil
 }
 
 // 确保 noteRepository 实现了 domain.NoteRepository 接口
