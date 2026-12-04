@@ -1,0 +1,68 @@
+# Added by the bondarev/fast-note-sync-service fork.
+#
+# Publishes ghcr.io/<owner>/fast-note-sync-service for linux/amd64 and linux/arm64 when a
+# version tag is pushed. Tags look like 3.6.1-bondarev.1: the upstream version the fork is
+# based on, then the fork's own counter.
+name: Image
+
+on:
+  push:
+    tags: ["*-bondarev.*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build binaries
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # The server compares its version with upstream releases using semver. As a
+          # pre-release (3.6.1-bondarev.1) it would rank below upstream 3.6.1 and offer that
+          # as an upgrade; as build metadata (3.6.1+bondarev.1) it ranks equal.
+          VERSION="${TAG/-bondarev./+bondarev.}"
+          REPO=github.com/haierkeys/fast-note-sync-service
+          LDFLAGS="-s -w -X ${REPO}/internal/app.Version=${VERSION} -X ${REPO}/internal/app.GitTag=$(git rev-parse --short HEAD) -X ${REPO}/internal/app.BuildTime=$(date +%FT%T%z)"
+          for arch in amd64 arm64; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$LDFLAGS" \
+              -o build/linux_${arch}/fast-note-sync-service .
+          done
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          build-args: |
+            VERSION=${{ github.ref_name }}
+            GIT_COMMIT=${{ github.sha }}
+          tags: |
+            ${{ steps.name.outputs.image }}:${{ github.ref_name }}
+            ${{ steps.name.outputs.image }}:latest

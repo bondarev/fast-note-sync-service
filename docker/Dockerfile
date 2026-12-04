@@ -1,3 +1,4 @@
+# Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
 FROM woahbase/alpine-glibc:latest
 MAINTAINER HaierKeys <haierkeys@gmail.com>
 ARG TARGETOS
@@ -23,9 +24,9 @@ LABEL org.opencontainers.image.created=${BUILD_DATE}
 LABEL org.opencontainers.image.authors="HaierKeys <haierkeys@gmail.com>"
 LABEL org.opencontainers.image.version=${VERSION}
 LABEL org.opencontainers.image.description="Provide image resizing, cropping, upload/download, and cloud storage features for Obsidian CIAU."
-LABEL org.opencontainers.image.url="https://github.com/haierkeys/fast-note-sync-service"
-LABEL org.opencontainers.image.source="https://github.com/haierkeys/fast-note-sync-service"
-LABEL org.opencontainers.image.documentation="https://raw.githubusercontent.com/haierkeys/fast-note-sync-service/refs/heads/main/README.md"
+LABEL org.opencontainers.image.url="https://github.com/bondarev/fast-note-sync-service"
+LABEL org.opencontainers.image.source="https://github.com/bondarev/fast-note-sync-service"
+LABEL org.opencontainers.image.documentation="https://github.com/bondarev/fast-note-sync-service/blob/master/README.md"
 LABEL org.opencontainers.image.revision=${GIT_COMMIT}
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.vendor="HaierKeys"
