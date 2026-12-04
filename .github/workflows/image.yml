@@ -30,10 +30,9 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          # The server compares its version with upstream releases using semver. As a
-          # pre-release (3.6.1-bondarev.1) it would rank below upstream 3.6.1 and offer that
-          # as an upgrade; as build metadata (3.6.1+bondarev.1) it ranks equal.
-          VERSION="${TAG/-bondarev./+bondarev.}"
+          # The binary reports the tag itself. A "-bondarev." version marks a fork build,
+          # which does not offer upstream server releases as upgrades (app.IsForkBuild).
+          VERSION="$TAG"
           REPO=github.com/haierkeys/fast-note-sync-service
           LDFLAGS="-s -w -X ${REPO}/internal/app.Version=${VERSION} -X ${REPO}/internal/app.GitTag=$(git rev-parse --short HEAD) -X ${REPO}/internal/app.BuildTime=$(date +%FT%T%z)"
           for arch in amd64 arm64; do

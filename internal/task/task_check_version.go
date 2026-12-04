@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 package task
 
 import (
@@ -112,6 +114,13 @@ func (t *CheckVersionTask) Run(ctx context.Context) error {
 		// 插件版本尽力而为：仅插件抓取失败不应导致整个任务失败。
 		t.app.Logger().Warn("check_version: plugin releases fetch failed, keeping service result only", zap.Error(perr))
 		pluginReleases = nil
+	}
+
+	// A fork build would treat any upstream release as an upgrade, and the web UI and the
+	// plugin can install it with one click, replacing the fork's fixes. Plugin releases
+	// still apply and are reported as usual.
+	if app.IsForkBuild() {
+		serviceReleases, serviceLink, serviceChangelog, serviceChangelogContent = nil, "", "", ""
 	}
 
 	var serviceLatest, pluginLatest string
