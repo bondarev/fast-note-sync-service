@@ -9,6 +9,65 @@ import (
 
 func ago(d time.Duration) int64 { return time.Now().Add(-d).UnixMilli() }
 
+// A note created on the phone while the server was unreachable must be uploaded on reconnect,
+// even when the server holds a deleted record at the same path. iOS names every new note
+// "Untitled.md" and renames it once the title is typed, so such records are routine.
+func TestOfflineCreatedNoteIsUploadedOverOlderDeleteRecord(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		fullSync bool
+	}{
+		{"incremental sync", false},
+		{"full sync", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newServer(t)
+			phone := s.connect("iPhone")
+			last := phone.sync(0, nil, nil).LastTime
+
+			// The Mac starts a note and gives it a title: the server keeps a delete record
+			// for "Untitled.md".
+			mac := s.connect("Mac")
+			mac.modify(note{Path: "Untitled.md", Content: "draft", Mtime: ago(time.Hour), Ctime: ago(time.Hour)})
+			mac.rename("Untitled.md", "Plan.md")
+
+			// The server goes away; the phone creates its own "Untitled.md" and reconnects.
+			offline := note{Path: "Untitled.md", Content: "written while offline", Mtime: ago(time.Minute), Ctime: ago(time.Minute)}
+			phone = s.connect("iPhone-reconnected")
+			lastTime := last
+			if tc.fullSync {
+				lastTime = 0
+			}
+			res := phone.sync(lastTime, []note{offline}, nil)
+
+			if got := res.Actions["Untitled.md"]; got != "NoteSyncNeedPush" {
+				t.Fatalf("server answered %q for the note created offline, want NoteSyncNeedPush (all: %v)", got, res.Actions)
+			}
+		})
+	}
+}
+
+// A delete made on another device still reaches a device that holds the same, unchanged copy.
+func TestDeleteStillReachesDeviceWithUnchangedCopy(t *testing.T) {
+	s := newServer(t)
+	old := note{Path: "Old.md", Content: "old text", Mtime: ago(48 * time.Hour), Ctime: ago(48 * time.Hour)}
+	mac := s.connect("Mac")
+	mac.modify(old)
+
+	phone := s.connect("iPhone")
+	last := phone.sync(0, []note{old}, nil).LastTime
+
+	mac.remove("Old.md")
+
+	phone = s.connect("iPhone-reconnected")
+	for _, lastTime := range []int64{last, 0} {
+		res := phone.sync(lastTime, []note{old}, nil)
+		if got := res.Actions["Old.md"]; got != "NoteSyncDelete" {
+			t.Fatalf("lastTime=%d: server answered %q for a deleted note, want NoteSyncDelete (all: %v)", lastTime, got, res.Actions)
+		}
+	}
+}
+
 // A write committed in the same millisecond as a sync start must reach that client on its
 // next sync: lastTime is that start time, and the write is stamped with it.
 func TestWriteInSyncStartMillisecondIsNotMissed(t *testing.T) {

@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 package websocket_router
 
 import (
@@ -6,6 +8,7 @@ import (
 
 	"github.com/haierkeys/fast-note-sync-service/internal/app"
 	"github.com/haierkeys/fast-note-sync-service/internal/dto"
+	"github.com/haierkeys/fast-note-sync-service/internal/service"
 	pkgapp "github.com/haierkeys/fast-note-sync-service/pkg/app"
 	"github.com/haierkeys/fast-note-sync-service/pkg/code"
 	"github.com/haierkeys/fast-note-sync-service/pkg/convert"
@@ -991,11 +994,17 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 		// lastTime is set after the loop via timex.Now(), do not update here
 		// lastTime 在循环后统一由 timex.Now() 赋值，此处不更新
 		if note.Action == "delete" {
-			// Server already deleted, notify client to delete (regardless of whether client has it)
-			// 服务端已经删除, 通知客户端删除（不再检查客户端是否存在）
-			if _, ok := cNotes[note.PathHash]; ok {
+			// A note the client changed after the deleted version (for example a new note
+			// created offline at a reused path such as "Untitled.md") is not the copy that
+			// was deleted: leave it in cNotesKeys so the client is asked to upload it.
+			if cNote, ok := cNotes[note.PathHash]; ok {
+				if service.ClientCopyOutlivesDelete(cNote.ContentHash, cNote.Mtime, note.ContentHash, note.Mtime) {
+					continue
+				}
 				delete(cNotesKeys, note.PathHash)
 			}
+			// Server already deleted, notify client to delete
+			// 服务端已经删除, 通知客户端删除
 			// 将消息添加到队列
 			messageQueue = append(messageQueue, dto.WSQueuedMessage{
 				Context: params.Context,
