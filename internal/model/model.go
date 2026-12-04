@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 package model
 
 import (

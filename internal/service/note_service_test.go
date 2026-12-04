@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 // Package service_test contains black-box tests for the service layer.
 // Package service_test 服务层的黑盒测试
 package service_test
