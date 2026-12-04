@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 package main
 
 // gorm gen configure
@@ -36,7 +38,8 @@ func main() {
 
 func autoMigrateSource() string {
 	v := reflect.ValueOf(query.Query{})
-	goContent := `
+	goContent := `// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 package model
 
 import (

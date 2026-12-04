@@ -43,6 +43,11 @@ func TestOfflineCreatedNoteIsUploadedOverOlderDeleteRecord(t *testing.T) {
 			if got := res.Actions["Untitled.md"]; got != "NoteSyncNeedPush" {
 				t.Fatalf("server answered %q for the note created offline, want NoteSyncNeedPush (all: %v)", got, res.Actions)
 			}
+			// The plugin answers NeedPush with an upload; the note must end up live.
+			phone.modify(offline)
+			if !s.liveNote("Untitled.md") {
+				t.Fatalf("the note created offline is not live on the server after its upload")
+			}
 		})
 	}
 }
@@ -57,7 +62,13 @@ func TestDeleteStillReachesDeviceWithUnchangedCopy(t *testing.T) {
 	phone := s.connect("iPhone")
 	last := phone.sync(0, []note{old}, nil).LastTime
 
+	if !s.liveNote("Old.md") {
+		t.Fatalf("Old.md is not live before the delete")
+	}
 	mac.remove("Old.md")
+	if s.liveNote("Old.md") {
+		t.Fatalf("Old.md is still live after the delete")
+	}
 
 	phone = s.connect("iPhone-reconnected")
 	for _, lastTime := range []int64{last, 0} {
@@ -148,4 +159,25 @@ func TestWriteInSyncStartMillisecondIsNotMissed(t *testing.T) {
 		}
 	}
 	t.Fatalf("a note stamped %d is missing from the sync list for lastTime=%d", stamped, stamped)
+}
+
+// A copy whose content differs from the purged delete is pushed even when it is older: the
+// server no longer has that text, so deleting it on the client could lose it for good.
+func TestPurgedDeleteKeepsDifferentOlderCopy(t *testing.T) {
+	s := newServer(t)
+	mac := s.connect("Mac")
+	mac.modify(note{Path: "Plan.md", Content: "v1", Mtime: ago(40 * 24 * time.Hour), Ctime: ago(40 * 24 * time.Hour)})
+	phone := s.connect("Android")
+	stale := note{Path: "Plan.md", Content: "v1 edited on the phone", Mtime: ago(35 * 24 * time.Hour), Ctime: ago(40 * 24 * time.Hour)}
+	last := phone.sync(0, nil, nil).LastTime
+
+	mac.modify(note{Path: "Plan.md", Content: "v2 from the Mac", Mtime: ago(30 * 24 * time.Hour), Ctime: ago(40 * 24 * time.Hour)})
+	mac.remove("Plan.md")
+	s.purgeDeleted()
+
+	phone = s.connect("Android-reconnected")
+	res := phone.sync(last, []note{stale}, nil)
+	if got := res.Actions["Plan.md"]; got != "NoteSyncNeedPush" {
+		t.Fatalf("server answered %q for a copy whose text the server never had, want NoteSyncNeedPush (all: %v)", got, res.Actions)
+	}
 }

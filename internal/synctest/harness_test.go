@@ -222,8 +222,10 @@ func (s *server) listSince(lastTime int64) []*dto.NoteDTO {
 // liveNote reports whether the server holds a non-deleted note at path.
 func (s *server) liveNote(path string) bool {
 	s.t.Helper()
-	env := s.rest("GET", "/api/note?vault="+testVault+"&path="+path, nil, s.token)
-	return env.Code == 1
+	n, err := s.app.NoteService.Get(context.Background(), 1, &dto.NoteGetRequest{
+		Vault: testVault, Path: path, PathHash: util.EncodeHash32(path),
+	})
+	return err == nil && n != nil && n.Action != "delete"
 }
 
 // message is one server frame: "Action|{envelope}".
