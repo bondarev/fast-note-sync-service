@@ -1146,8 +1146,39 @@ func (h *NoteWSHandler) doNoteSync(c *pkgapp.WebsocketClient, params *dto.NoteSy
 	// 使用查询前记录的 syncStartTime 作为 lastTime，防止查询处理期间的写入在下次增量同步时被永久遗漏。
 	lastTime = syncStartTime
 	if len(cNotesKeys) > 0 {
+		// Deletes whose records were purged by retention must still reach the client, as they
+		// would if the record were listed above; otherwise the deleted note is uploaded again.
+		leftHashes := make([]string, 0, len(cNotesKeys))
+		for pathHash := range cNotesKeys {
+			leftHashes = append(leftHashes, pathHash)
+		}
+		purged, err := noteSvc.PurgedDeletes(ctx, c.User.UID, params.Vault, leftHashes)
+		if err != nil {
+			h.App.Logger().Warn("websocket_router.note.NoteSync.noteSvc.PurgedDeletes",
+				zap.String(logger.FieldTraceID, c.TraceID),
+				zap.Int64(logger.FieldUID, c.User.UID),
+				zap.Error(err))
+			purged = nil
+		}
+
 		for pathHash := range cNotesKeys {
 			note := cNotes[pathHash]
+
+			if t, ok := purged[pathHash]; ok && t.DeletedAt >= params.LastTime &&
+				!service.ClientCopyOutlivesDelete(note.ContentHash, note.Mtime, t.ContentHash, t.Mtime) {
+				messageQueue = append(messageQueue, dto.WSQueuedMessage{
+					Context: params.Context,
+					Action:  NoteSyncDelete,
+					Data: dto.NoteSyncDeleteMessage{
+						Path:             note.Path,
+						PathHash:         note.PathHash,
+						Mtime:            t.Mtime,
+						UpdatedTimestamp: t.DeletedAt,
+					},
+				})
+				needDeleteCount++
+				continue
+			}
 
 			if c.OfflineSyncStrategy() == "ignoreTimeMerge" || c.OfflineSyncStrategy() == "newTimeMerge" || c.OfflineSyncStrategy() == "manualMerge" {
 				c.DiffMergePathsMu.Lock()

@@ -68,6 +68,64 @@ func TestDeleteStillReachesDeviceWithUnchangedCopy(t *testing.T) {
 	}
 }
 
+// Deletes must not come back after their records are purged by soft-delete retention: a device
+// that was offline longer than the retention period still has to receive them.
+func TestPurgedDeleteIsNotResurrectedByLongOfflineDevice(t *testing.T) {
+	s := newServer(t)
+	gone := note{Path: "Gone.md", Content: "deleted elsewhere", Mtime: ago(30 * 24 * time.Hour), Ctime: ago(30 * 24 * time.Hour)}
+	kept := note{Path: "Kept.md", Content: "still here", Mtime: ago(30 * 24 * time.Hour), Ctime: ago(30 * 24 * time.Hour)}
+	mac := s.connect("Mac")
+	mac.modify(gone)
+	mac.modify(kept)
+
+	phone := s.connect("Android")
+	last := phone.sync(0, []note{gone, kept}, nil).LastTime
+
+	mac.remove("Gone.md")
+	s.purgeDeleted()
+
+	// Created on the phone while it was offline: must still be uploaded.
+	fresh := note{Path: "Fresh.md", Content: "new while offline", Mtime: ago(time.Minute), Ctime: ago(time.Minute)}
+
+	phone = s.connect("Android-reconnected")
+	for _, lastTime := range []int64{last, 0} {
+		res := phone.sync(lastTime, []note{gone, kept, fresh}, nil)
+		if got := res.Actions["Gone.md"]; got != "NoteSyncDelete" {
+			t.Fatalf("lastTime=%d: server answered %q for a note deleted before the purge, want NoteSyncDelete (all: %v)", lastTime, got, res.Actions)
+		}
+		if got := res.Actions["Fresh.md"]; got != "NoteSyncNeedPush" {
+			t.Fatalf("lastTime=%d: server answered %q for a note created offline, want NoteSyncNeedPush (all: %v)", lastTime, got, res.Actions)
+		}
+		if got := res.Actions["Kept.md"]; got == "NoteSyncDelete" {
+			t.Fatalf("lastTime=%d: server told the device to delete a live note", lastTime)
+		}
+	}
+	if s.liveNote("Gone.md") {
+		t.Fatalf("Gone.md is live on the server again")
+	}
+}
+
+// A copy edited on the long-offline device is kept and uploaded, as it would be
+// while the delete record still existed.
+func TestPurgedDeleteKeepsCopyEditedOffline(t *testing.T) {
+	s := newServer(t)
+	orig := note{Path: "Draft.md", Content: "v1", Mtime: ago(30 * 24 * time.Hour), Ctime: ago(30 * 24 * time.Hour)}
+	mac := s.connect("Mac")
+	mac.modify(orig)
+	phone := s.connect("Android")
+	last := phone.sync(0, []note{orig}, nil).LastTime
+
+	mac.remove("Draft.md")
+	s.purgeDeleted()
+
+	edited := note{Path: "Draft.md", Content: "v2 written offline", Mtime: ago(time.Minute), Ctime: orig.Ctime}
+	phone = s.connect("Android-reconnected")
+	res := phone.sync(last, []note{edited}, nil)
+	if got := res.Actions["Draft.md"]; got != "NoteSyncNeedPush" {
+		t.Fatalf("server answered %q for a copy edited offline, want NoteSyncNeedPush (all: %v)", got, res.Actions)
+	}
+}
+
 // A write committed in the same millisecond as a sync start must reach that client on its
 // next sync: lastTime is that start time, and the write is stamped with it.
 func TestWriteInSyncStartMillisecondIsNotMissed(t *testing.T) {

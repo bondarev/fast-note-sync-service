@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 // Package domain 定义领域模型和接口
 package domain
 
@@ -40,6 +42,16 @@ type Note struct {
 	UpdatedAt               time.Time
 }
 
+// NoteTombstone is what remains of a deleted note after its record is purged.
+type NoteTombstone struct {
+	VaultID     int64
+	PathHash    string
+	Path        string
+	ContentHash string
+	Mtime       int64
+	DeletedAt   int64
+}
+
 // CountSizeResult 统计结果
 type CountSizeResult struct {
 	Count int64
@@ -74,6 +86,9 @@ type NoteRepository interface {
 
 	// GetAllByPathHash 根据路径哈希获取笔记（包含所有状态）
 	GetAllByPathHash(ctx context.Context, pathHash string, vaultID, uid int64) (*Note, error)
+
+	// ListTombstones returns the tombstones of purged deletes for the given path hashes.
+	ListTombstones(ctx context.Context, pathHashes []string, vaultID, uid int64) (map[string]*NoteTombstone, error)
 
 	// ListByPathHash 根据路径哈希获取笔记列表（处理重复记录）
 	ListByPathHash(ctx context.Context, pathHash string, vaultID, uid int64) ([]*Note, error)

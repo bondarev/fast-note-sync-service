@@ -1,3 +1,5 @@
+// Modified by the bondarev/fast-note-sync-service fork; see its git history for the changes.
+
 // Package mocks provides testify/mock implementations for service interfaces.
 // Package mocks 提供服务接口的 testify/mock 实现。
 package mocks
@@ -115,6 +117,14 @@ func (m *MockNoteService) ExistsBatch(ctx context.Context, uid int64, vault stri
 	args := m.Called(ctx, uid, vault, pathHashes)
 	if v := args.Get(0); v != nil {
 		return v.(map[string]bool), args.Error(1)
+	}
+	return nil, args.Error(1)
+}
+
+func (m *MockNoteService) PurgedDeletes(ctx context.Context, uid int64, vault string, pathHashes []string) (map[string]*domain.NoteTombstone, error) {
+	args := m.Called(ctx, uid, vault, pathHashes)
+	if v := args.Get(0); v != nil {
+		return v.(map[string]*domain.NoteTombstone), args.Error(1)
 	}
 	return nil, args.Error(1)
 }

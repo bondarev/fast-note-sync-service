@@ -82,6 +82,10 @@ type NoteService interface {
 	// 用于批量处理客户端上报删除前，避免逐条存在性检查造成的 N+1。
 	ExistsBatch(ctx context.Context, uid int64, vault string, pathHashes []string) (map[string]bool, error)
 
+	// PurgedDeletes returns the tombstones of purged deletes at the given paths that hold no
+	// note record now.
+	PurgedDeletes(ctx context.Context, uid int64, vault string, pathHashes []string) (map[string]*domain.NoteTombstone, error)
+
 	// Sync syncs notes (alias for ListByLastTime, used for WebSocket sync)
 	// Sync 同步笔记（ListByLastTime 的别名，用于 WebSocket 同步）
 	Sync(ctx context.Context, uid int64, params *dto.NoteSyncRequest) ([]*dto.NoteDTO, error)
