@@ -43,6 +43,11 @@ func TestOfflineCreatedNoteIsUploadedOverOlderDeleteRecord(t *testing.T) {
 			if got := res.Actions["Untitled.md"]; got != "NoteSyncNeedPush" {
 				t.Fatalf("server answered %q for the note created offline, want NoteSyncNeedPush (all: %v)", got, res.Actions)
 			}
+			// The plugin answers NeedPush with an upload; the note must end up live.
+			phone.modify(offline)
+			if !s.liveNote("Untitled.md") {
+				t.Fatalf("the note created offline is not live on the server after its upload")
+			}
 		})
 	}
 }
@@ -57,7 +62,13 @@ func TestDeleteStillReachesDeviceWithUnchangedCopy(t *testing.T) {
 	phone := s.connect("iPhone")
 	last := phone.sync(0, []note{old}, nil).LastTime
 
+	if !s.liveNote("Old.md") {
+		t.Fatalf("Old.md is not live before the delete")
+	}
 	mac.remove("Old.md")
+	if s.liveNote("Old.md") {
+		t.Fatalf("Old.md is still live after the delete")
+	}
 
 	phone = s.connect("iPhone-reconnected")
 	for _, lastTime := range []int64{last, 0} {
